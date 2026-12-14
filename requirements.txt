@@ -3,3 +3,7 @@ mysql-connector-python
 pymongo
 python-dotenv
 flask
+scikit-learn
+numpy
+joblib
+pytest

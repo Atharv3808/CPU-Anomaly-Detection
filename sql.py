@@ -28,7 +28,7 @@ def connect_mysql():
 
 
 def init_mysql_table(conn):
-    """cpu_metrics table creation."""
+    """Create cpu_metrics table if missing and safely migrate existing schemas."""
     if conn is None:
         return
     cursor = conn.cursor()
@@ -40,6 +40,9 @@ def init_mysql_table(conn):
                 hostname VARCHAR(255) NOT NULL,
                 cpu_percent DECIMAL(5,2) NOT NULL,
                 is_anomaly TINYINT(1) DEFAULT 0,
+                threshold_status VARCHAR(20) DEFAULT NULL,
+                ml_status VARCHAR(20) DEFAULT NULL,
+                hybrid_status VARCHAR(20) DEFAULT NULL,
                 recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """
@@ -48,8 +51,45 @@ def init_mysql_table(conn):
     finally:
         cursor.close()
 
+    migrate_mysql_table(conn)
 
-def insert_reading(conn, hostname, cpu_percent, is_anomaly, recorded_at):
+
+def migrate_mysql_table(conn):
+    """Safely add new detection columns to an existing cpu_metrics table."""
+    if conn is None:
+        return
+    required_columns = [
+        ("threshold_status", "VARCHAR(20) DEFAULT NULL"),
+        ("ml_status", "VARCHAR(20) DEFAULT NULL"),
+        ("hybrid_status", "VARCHAR(20) DEFAULT NULL"),
+    ]
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SHOW COLUMNS FROM cpu_metrics")
+        rows = cursor.fetchall()
+        existing_columns = {
+            row[0] if isinstance(row, (tuple, list)) else row.get("Field")
+            for row in rows
+        }
+        for col_name, col_def in required_columns:
+            if col_name not in existing_columns:
+                cursor.execute(f"ALTER TABLE cpu_metrics ADD COLUMN {col_name} {col_def}")
+                logging.info("Migrated cpu_metrics table: added column '%s'.", col_name)
+        conn.commit()
+    finally:
+        cursor.close()
+
+
+def insert_reading(
+    conn,
+    hostname,
+    cpu_percent,
+    is_anomaly,
+    recorded_at,
+    threshold_status=None,
+    ml_status=None,
+    hybrid_status=None,
+):
     """Insert a single CPU reading into MySQL using a parameterized query."""
     if conn is None:
         return False
@@ -62,13 +102,16 @@ def insert_reading(conn, hostname, cpu_percent, is_anomaly, recorded_at):
             cursor.execute(
                 """
                 INSERT INTO cpu_metrics
-                (hostname, cpu_percent, is_anomaly, recorded_at)
-                VALUES (%s, %s, %s, %s)
+                (hostname, cpu_percent, is_anomaly, threshold_status, ml_status, hybrid_status, recorded_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     hostname,
                     cpu_percent,
                     is_anomaly,
+                    threshold_status,
+                    ml_status,
+                    hybrid_status,
                     recorded_at.replace(tzinfo=None) if hasattr(recorded_at, "replace") else recorded_at,
                 ),
             )
@@ -103,7 +146,8 @@ def get_latest_reading(conn):
         try:
             cursor.execute(
                 """
-                SELECT id, hostname, cpu_percent, is_anomaly, recorded_at
+                SELECT id, hostname, cpu_percent, is_anomaly,
+                       threshold_status, ml_status, hybrid_status, recorded_at
                 FROM cpu_metrics
                 ORDER BY id DESC
                 LIMIT 1
@@ -116,6 +160,9 @@ def get_latest_reading(conn):
                     "hostname": row["hostname"],
                     "cpu_percent": float(row["cpu_percent"]),
                     "is_anomaly": bool(row["is_anomaly"]),
+                    "threshold_status": row.get("threshold_status"),
+                    "ml_status": row.get("ml_status"),
+                    "hybrid_status": row.get("hybrid_status"),
                     "recorded_at": row["recorded_at"].strftime("%Y-%m-%d %H:%M:%S") if row["recorded_at"] else "",
                 }
             return None
@@ -126,10 +173,22 @@ def get_latest_reading(conn):
         return None
 
 
+def _empty_summary():
+    return {
+        "total": 0,
+        "anomalies": 0,
+        "normal": 0,
+        "threshold_anomalies": 0,
+        "ml_anomalies": 0,
+        "hybrid_warnings": 0,
+        "hybrid_critical": 0,
+    }
+
+
 def get_summary(conn):
-    """Retrieve total readings, anomaly count, and normal count."""
+    """Retrieve total readings, threshold anomalies, ML anomalies, and hybrid counts."""
     if conn is None:
-        return {"total": 0, "anomalies": 0, "normal": 0}
+        return _empty_summary()
     try:
         if not conn.is_connected():
             conn.reconnect(attempts=3, delay=1)
@@ -142,7 +201,11 @@ def get_summary(conn):
                 """
                 SELECT 
                     COUNT(*) AS total,
-                    SUM(CASE WHEN is_anomaly = 1 THEN 1 ELSE 0 END) AS anomalies
+                    SUM(CASE WHEN is_anomaly = 1 THEN 1 ELSE 0 END) AS anomalies,
+                    SUM(CASE WHEN threshold_status = 'ANOMALY' THEN 1 ELSE 0 END) AS threshold_anomalies,
+                    SUM(CASE WHEN ml_status = 'ANOMALY' THEN 1 ELSE 0 END) AS ml_anomalies,
+                    SUM(CASE WHEN hybrid_status = 'WARNING' THEN 1 ELSE 0 END) AS hybrid_warnings,
+                    SUM(CASE WHEN hybrid_status = 'CRITICAL' THEN 1 ELSE 0 END) AS hybrid_critical
                 FROM cpu_metrics
                 """
             )
@@ -154,12 +217,16 @@ def get_summary(conn):
                 "total": total,
                 "anomalies": anomalies,
                 "normal": normal,
+                "threshold_anomalies": int(row["threshold_anomalies"]) if row and row.get("threshold_anomalies") is not None else 0,
+                "ml_anomalies": int(row["ml_anomalies"]) if row and row.get("ml_anomalies") is not None else 0,
+                "hybrid_warnings": int(row["hybrid_warnings"]) if row and row.get("hybrid_warnings") is not None else 0,
+                "hybrid_critical": int(row["hybrid_critical"]) if row and row.get("hybrid_critical") is not None else 0,
             }
         finally:
             cursor.close()
     except Exception:
         logging.exception("Error fetching summary metrics")
-        return {"total": 0, "anomalies": 0, "normal": 0}
+        return _empty_summary()
 
 
 def get_history(conn, limit=30):
@@ -176,7 +243,8 @@ def get_history(conn, limit=30):
         try:
             cursor.execute(
                 """
-                SELECT id, hostname, cpu_percent, is_anomaly, recorded_at
+                SELECT id, hostname, cpu_percent, is_anomaly,
+                       threshold_status, ml_status, hybrid_status, recorded_at
                 FROM cpu_metrics
                 ORDER BY id DESC
                 LIMIT %s
@@ -191,6 +259,9 @@ def get_history(conn, limit=30):
                     "hostname": row["hostname"],
                     "cpu_percent": float(row["cpu_percent"]),
                     "is_anomaly": bool(row["is_anomaly"]),
+                    "threshold_status": row.get("threshold_status"),
+                    "ml_status": row.get("ml_status"),
+                    "hybrid_status": row.get("hybrid_status"),
                     "recorded_at": row["recorded_at"].strftime("%Y-%m-%d %H:%M:%S") if row["recorded_at"] else "",
                 })
             return results

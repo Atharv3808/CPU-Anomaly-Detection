@@ -32,17 +32,37 @@ def connect_mongo():
         return None, None
 
 
-def insert_reading(collection, hostname, cpu_percent, is_anomaly, recorded_at):
+def insert_reading(
+    collection,
+    hostname,
+    cpu_percent,
+    is_anomaly,
+    recorded_at,
+    threshold_status=None,
+    ml_status=None,
+    hybrid_status=None,
+    model_info=None,
+):
     """Insert a single CPU reading document into MongoDB."""
     if collection is None:
         return False
     try:
-        collection.insert_one({
+        document = {
             "hostname": hostname,
             "cpu_percent": cpu_percent,
             "is_anomaly": is_anomaly,
             "recorded_at": recorded_at,
-        })
+        }
+        if threshold_status is not None:
+            document["threshold_status"] = threshold_status
+        if ml_status is not None:
+            document["ml_status"] = ml_status
+        if hybrid_status is not None:
+            document["hybrid_status"] = hybrid_status
+        if isinstance(model_info, dict) and model_info:
+            document["model_info"] = model_info
+
+        collection.insert_one(document)
         return True
     except Exception:
         logging.exception("Failed to save reading to MongoDB")

@@ -41,3 +41,10 @@ Thumbs.db
 scratch/
 tmp/
 *.tmp
+
+# Trained ML Models
+models/
+*.joblib
+
+# Test Caches
+.pytest_cache/

@@ -4,33 +4,30 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CPU Anomaly Detection Dashboard</title>
+    <title>CPU Sentinel — Anomaly Detection Dashboard</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 
 <body>
     <div class="dashboard-container">
-        <!-- Dashboard Header -->
+        <!-- Top Header -->
         <header class="dashboard-header">
             <div class="header-title">
-                <h1>CPU Anomaly Detection</h1>
-                <p>Real-time system telemetry and threshold monitoring</p>
+                <h1>CPU Sentinel</h1>
+                <p>Hybrid Threshold &amp; Isolation Forest Infrastructure Monitoring</p>
             </div>
             <div class="header-badges">
-                <span class="live-indicator">
-                    <span class="pulsing-dot"></span>
-                    Live Monitor
-                </span>
-                <span class="hostname-badge" id="host-badge">Host: Connecting...</span>
+                <span class="status-pill status-not-ready" id="monitoring-badge">MONITORING: CHECKING</span>
+                <span class="meta-badge" id="host-badge">Host: Connecting...</span>
+                <span class="meta-badge" id="header-updated">Updated: --</span>
             </div>
         </header>
 
-        <!-- Metric Cards Grid -->
+        <!-- Row 1: Primary Overview Cards -->
         <section class="metrics-grid">
-            <!-- Current CPU Card -->
             <div class="metric-card">
-                <div class="metric-title">Current CPU</div>
+                <div class="metric-title">Current CPU Utilization</div>
                 <div class="metric-value" id="current-cpu">--%</div>
                 <div class="progress-container">
                     <div class="progress-bar" id="cpu-progress-bar"></div>
@@ -38,66 +35,180 @@
                 <div class="metric-subtitle" id="last-updated">Waiting for data...</div>
             </div>
 
-            <!-- Current Status Card -->
             <div class="metric-card">
-                <div class="metric-title">Anomaly Status</div>
+                <div class="metric-title">Threshold Status</div>
                 <div style="margin-top: 6px;">
-                    <span class="status-pill status-normal" id="current-status">CONNECTING</span>
+                    <span class="status-pill status-not-ready" id="threshold-status-badge">NOT_READY</span>
                 </div>
-                <div class="metric-subtitle">Threshold: 60%</div>
+                <div class="metric-subtitle" id="threshold-subtitle">Threshold: {{ threshold }}%</div>
             </div>
 
-            <!-- Total Readings Card -->
             <div class="metric-card">
-                <div class="metric-title">Total Readings</div>
-                <div class="metric-value" id="total-readings">0</div>
-                <div class="metric-subtitle">Stored in MySQL</div>
+                <div class="metric-title">Isolation Forest Status</div>
+                <div style="margin-top: 6px;">
+                    <span class="status-pill status-not-ready" id="ml-status-badge">NOT_READY</span>
+                </div>
+                <div class="metric-subtitle" id="ml-subtitle">Unsupervised ML detector</div>
             </div>
 
-            <!-- Normal Readings Card -->
             <div class="metric-card">
-                <div class="metric-title">Normal Readings</div>
-                <div class="metric-value" style="color: var(--color-success);" id="normal-readings">0</div>
-                <div class="metric-subtitle">Within threshold (&lt;60%)</div>
-            </div>
-
-            <!-- Anomalies Card -->
-            <div class="metric-card">
-                <div class="metric-title">Total Anomalies</div>
-                <div class="metric-value" style="color: var(--color-danger);" id="total-anomalies">0</div>
-                <div class="metric-subtitle">Exceeded 60% threshold</div>
+                <div class="metric-title">Hybrid Final Status</div>
+                <div style="margin-top: 6px;">
+                    <span class="status-pill status-not-ready" id="hybrid-status-badge">NOT_READY</span>
+                </div>
+                <div class="metric-subtitle">Combined decision engine</div>
             </div>
         </section>
 
-        <!-- Chart Section -->
+        <!-- Summary Counters -->
+        <section class="summary-grid">
+            <div class="metric-card">
+                <div class="metric-title">Total Readings</div>
+                <div class="metric-value" id="total-readings">0</div>
+                <div class="metric-subtitle">Recorded telemetry points</div>
+            </div>
+
+            <div class="metric-card">
+                <div class="metric-title">Total Anomalies</div>
+                <div class="metric-value" style="color: var(--color-danger);" id="total-anomalies">0</div>
+                <div class="metric-subtitle">Threshold &ge; {{ threshold }}%</div>
+            </div>
+
+            <div class="metric-card">
+                <div class="metric-title">Hybrid Warnings</div>
+                <div class="metric-value" style="color: var(--color-warning);" id="hybrid-warnings">0</div>
+                <div class="metric-subtitle">Single-detector alerts</div>
+            </div>
+
+            <div class="metric-card">
+                <div class="metric-title">Critical Alerts</div>
+                <div class="metric-value" style="color: var(--color-critical);" id="hybrid-critical">0</div>
+                <div class="metric-subtitle">Both detectors triggered</div>
+            </div>
+        </section>
+
+        <!-- Row 2: Live CPU Utilization Chart -->
         <section class="chart-card">
             <div class="card-header">
-                <h2 class="card-title">CPU Utilization History (Recent 30 Readings)</h2>
-                <span class="threshold-badge">Threshold: 60%</span>
+                <h2 class="card-title">Live CPU Utilization History (Recent 30 Readings)</h2>
+                <span class="threshold-badge" id="chart-threshold-badge">Threshold: {{ threshold }}%</span>
             </div>
             <div class="chart-wrapper">
                 <canvas id="cpuChart"></canvas>
             </div>
         </section>
 
-        <!-- Recent Readings Table -->
+        <!-- Row 3: Detector Comparison, Model Info, Database Status -->
+        <section class="details-grid">
+            <!-- Detector Comparison -->
+            <div class="panel-card">
+                <div class="card-header">
+                    <h2 class="card-title">Detector Comparison</h2>
+                </div>
+                <div class="info-list">
+                    <div class="info-row">
+                        <div>
+                            <span class="info-label">Threshold Detector</span>
+                            <span class="info-sub" id="cmp-threshold-ts">No reading yet</span>
+                        </div>
+                        <span class="table-badge status-not-ready" id="cmp-threshold-status">NOT_READY</span>
+                    </div>
+                    <div class="info-row">
+                        <div>
+                            <span class="info-label">Isolation Forest</span>
+                            <span class="info-sub" id="cmp-ml-ts">No reading yet</span>
+                        </div>
+                        <span class="table-badge status-not-ready" id="cmp-ml-status">NOT_READY</span>
+                    </div>
+                    <div class="info-row">
+                        <div>
+                            <span class="info-label">Hybrid Decision Engine</span>
+                            <span class="info-sub" id="cmp-hybrid-ts">No reading yet</span>
+                        </div>
+                        <span class="table-badge status-not-ready" id="cmp-hybrid-status">NOT_READY</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Model Information -->
+            <div class="panel-card">
+                <div class="card-header">
+                    <h2 class="card-title">Isolation Forest Model</h2>
+                </div>
+                <div class="info-list">
+                    <div class="info-row">
+                        <span class="info-label">Enabled</span>
+                        <span class="info-value" id="model-enabled">Not available</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Readiness</span>
+                        <span class="table-badge status-not-ready" id="model-ready">NOT_READY</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Version</span>
+                        <span class="info-value" id="model-version">Not available</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Trained At</span>
+                        <span class="info-value" id="model-trained-at">Not available</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Training Samples</span>
+                        <span class="info-value" id="model-samples">Not available</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Contamination / Estimators</span>
+                        <span class="info-value" id="model-params">Not available</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Database & Service Status -->
+            <div class="panel-card">
+                <div class="card-header">
+                    <h2 class="card-title">Database &amp; Service Status</h2>
+                </div>
+                <div class="info-list">
+                    <div class="info-row">
+                        <span class="info-label">MySQL</span>
+                        <span class="table-badge status-not-ready" id="db-mysql-status">CHECKING</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">MongoDB</span>
+                        <span class="table-badge status-not-ready" id="db-mongo-status">CHECKING</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Monitoring Collector</span>
+                        <span class="table-badge status-not-ready" id="db-monitoring-status">CHECKING</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Last Telemetry</span>
+                        <span class="info-value" id="db-last-telemetry">Not available</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Bottom: Recent Anomaly History Table -->
         <section class="table-card">
             <div class="card-header">
-                <h2 class="card-title">Recent Telemetry Readings</h2>
+                <h2 class="card-title">Recent Telemetry &amp; Anomaly History</h2>
             </div>
             <div class="table-wrapper">
                 <table class="readings-table">
                     <thead>
                         <tr>
+                            <th>Timestamp</th>
                             <th>Hostname</th>
                             <th>CPU Utilization</th>
-                            <th>Status</th>
-                            <th>Timestamp</th>
+                            <th>Threshold</th>
+                            <th>Isolation Forest</th>
+                            <th>Hybrid</th>
                         </tr>
                     </thead>
                     <tbody id="readings-tbody">
                         <tr>
-                            <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 20px;">
+                            <td colspan="6" class="table-empty-cell">
                                 Loading telemetry data...
                             </td>
                         </tr>
@@ -106,23 +217,65 @@
             </div>
         </section>
 
-        <!-- Dashboard Footer -->
+        <!-- Footer -->
         <footer class="dashboard-footer">
             <span id="sync-status">Auto-refreshing every 5 seconds</span>
-            <span>Data source: MySQL (cpu_metrics)</span>
+            <span>CPU Sentinel &bull; MySQL + Optional MongoDB</span>
         </footer>
     </div>
 
-    <!-- Dashboard Logic -->
+    <!-- Vanilla JS Dashboard Logic -->
     <script>
         let cpuChart = null;
+        let isPolling = false;
+        let lastHistorySignature = '';
 
-        // Initialize Chart.js safely
+        function escapeHtml(value) {
+            const str = value === null || value === undefined ? '' : String(value);
+            return str
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function statusClass(status) {
+            const norm = String(status || 'NOT_READY').toUpperCase();
+            switch (norm) {
+                case 'NORMAL':
+                case 'CONNECTED':
+                case 'ACTIVE':
+                case 'READY':
+                    return 'status-normal';
+                case 'WARNING':
+                case 'IDLE':
+                    return 'status-warning';
+                case 'ANOMALY':
+                case 'DISCONNECTED':
+                case 'ERROR':
+                case 'UNAVAILABLE':
+                    return 'status-anomaly';
+                case 'CRITICAL':
+                    return 'status-critical';
+                case 'DISABLED':
+                    return 'status-disabled';
+                default:
+                    return 'status-not-ready';
+            }
+        }
+
+        function setBadge(elementId, statusText, baseClass) {
+            const el = document.getElementById(elementId);
+            if (!el) return;
+            const label = statusText || 'NOT_READY';
+            el.textContent = label;
+            el.className = `${baseClass} ${statusClass(label)}`;
+        }
+
         function initChart() {
             try {
-                if (typeof Chart === 'undefined') {
-                    return false;
-                }
+                if (typeof Chart === 'undefined') return false;
                 const canvas = document.getElementById('cpuChart');
                 if (!canvas) return false;
                 const ctx = canvas.getContext('2d');
@@ -137,7 +290,7 @@
                             borderWidth: 2,
                             backgroundColor: 'rgba(37, 99, 235, 0.08)',
                             fill: true,
-                            tension: 0.3,
+                            tension: 0.25,
                             pointBackgroundColor: [],
                             pointBorderColor: '#ffffff',
                             pointBorderWidth: 1.5,
@@ -148,6 +301,7 @@
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
+                        animation: false,
                         plugins: {
                             legend: { display: false },
                             tooltip: {
@@ -176,124 +330,228 @@
                 });
                 return true;
             } catch (e) {
-                console.warn('Could not initialize Chart.js yet:', e);
+                console.warn('Could not initialize Chart.js:', e);
                 return false;
             }
         }
 
-        // Fetch and update dashboard components
-        async function updateDashboard() {
-            try {
-                const now = Date.now();
-                const metricsRes = await fetch('/api/metrics?t=' + now, { cache: 'no-store' });
-                const summaryRes = await fetch('/api/summary?t=' + now, { cache: 'no-store' });
-                const historyRes = await fetch('/api/history?t=' + now, { cache: 'no-store' });
+        function updateMetricsUI(metric) {
+            const cpuPercent = parseFloat(metric.cpu_percent) || 0;
+            const thresholdStatus = metric.threshold_status || (metric.is_anomaly ? 'ANOMALY' : 'NORMAL');
+            const mlStatus = metric.ml_status || 'NOT_READY';
+            const hybridStatus = metric.hybrid_status || (metric.is_anomaly ? 'WARNING' : 'NORMAL');
 
-                // 1. Update Latest Metrics Card
-                if (metricsRes.ok) {
-                    const metric = await metricsRes.json();
-                    const cpuPercent = parseFloat(metric.cpu_percent) || 0;
-                    const isAnomaly = Boolean(metric.is_anomaly);
+            document.getElementById('current-cpu').textContent = `${cpuPercent.toFixed(2)}%`;
 
-                    document.getElementById('current-cpu').innerText = `${cpuPercent.toFixed(2)}%`;
+            const progressBar = document.getElementById('cpu-progress-bar');
+            progressBar.style.width = `${Math.min(100, Math.max(0, cpuPercent))}%`;
+            if (hybridStatus === 'CRITICAL' || thresholdStatus === 'ANOMALY') {
+                progressBar.style.backgroundColor = 'var(--color-danger)';
+            } else if (hybridStatus === 'WARNING') {
+                progressBar.style.backgroundColor = 'var(--color-warning)';
+            } else {
+                progressBar.style.backgroundColor = 'var(--color-primary)';
+            }
 
-                    const progressBar = document.getElementById('cpu-progress-bar');
-                    progressBar.style.width = `${Math.min(100, Math.max(0, cpuPercent))}%`;
-                    progressBar.style.backgroundColor = isAnomaly ? 'var(--color-danger)' : 'var(--color-primary)';
+            setBadge('threshold-status-badge', thresholdStatus, 'status-pill');
+            setBadge('ml-status-badge', mlStatus, 'status-pill');
+            setBadge('hybrid-status-badge', hybridStatus, 'status-pill');
 
-                    const statusPill = document.getElementById('current-status');
-                    if (isAnomaly) {
-                        statusPill.innerText = 'ANOMALY DETECTED';
-                        statusPill.className = 'status-pill status-anomaly';
-                    } else {
-                        statusPill.innerText = 'NORMAL';
-                        statusPill.className = 'status-pill status-normal';
+            document.getElementById('host-badge').textContent = `Host: ${metric.hostname || 'Unknown'}`;
+            document.getElementById('last-updated').textContent = metric.recorded_at
+                ? `Recorded: ${metric.recorded_at}`
+                : 'No timestamp';
+        }
+
+        function updateSummaryUI(summary) {
+            document.getElementById('total-readings').textContent = Number(summary.total || 0).toLocaleString();
+            document.getElementById('total-anomalies').textContent = Number(summary.anomalies || 0).toLocaleString();
+            document.getElementById('hybrid-warnings').textContent = Number(summary.hybrid_warnings || 0).toLocaleString();
+            document.getElementById('hybrid-critical').textContent = Number(summary.hybrid_critical || 0).toLocaleString();
+        }
+
+        function updateHistoryUI(history) {
+            const items = Array.isArray(history) ? history : [];
+            const tbody = document.getElementById('readings-tbody');
+
+            if (items.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="6" class="table-empty-cell">No telemetry records available.</td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = items.map(item => {
+                const cpu = parseFloat(item.cpu_percent) || 0;
+                const tStatus = item.threshold_status || (item.is_anomaly ? 'ANOMALY' : 'NORMAL');
+                const mlStatus = item.ml_status || 'NOT_READY';
+                const hStatus = item.hybrid_status || (item.is_anomaly ? 'WARNING' : 'NORMAL');
+                const rowClass = hStatus === 'CRITICAL'
+                    ? 'row-critical'
+                    : (hStatus === 'WARNING' ? 'row-warning' : '');
+
+                return `
+                    <tr class="${rowClass}">
+                        <td>${escapeHtml(item.recorded_at || '')}</td>
+                        <td class="table-hostname">${escapeHtml(item.hostname || '')}</td>
+                        <td><strong>${cpu.toFixed(2)}%</strong></td>
+                        <td><span class="table-badge ${statusClass(tStatus)}">${escapeHtml(tStatus)}</span></td>
+                        <td><span class="table-badge ${statusClass(mlStatus)}">${escapeHtml(mlStatus)}</span></td>
+                        <td><span class="table-badge ${statusClass(hStatus)}">${escapeHtml(hStatus)}</span></td>
+                    </tr>
+                `;
+            }).join('');
+
+            if (!cpuChart && typeof Chart !== 'undefined') {
+                initChart();
+            }
+
+            // Avoid duplicate chart updates when data has not changed
+            const signature = items.map(i => `${i.id || ''}:${i.recorded_at || ''}`).join('|');
+            if (cpuChart && signature !== lastHistorySignature) {
+                lastHistorySignature = signature;
+                const chronological = [...items].reverse();
+                cpuChart.data.labels = chronological.map(item => {
+                    if (item.recorded_at && item.recorded_at.includes(' ')) {
+                        return item.recorded_at.split(' ')[1];
                     }
-
-                    document.getElementById('host-badge').innerText = `Host: ${metric.hostname || 'Unknown'}`;
-                    document.getElementById('last-updated').innerText = metric.recorded_at
-                        ? `Recorded: ${metric.recorded_at}`
-                        : 'No timestamp';
-                }
-
-                // 2. Update Summary Cards
-                if (summaryRes.ok) {
-                    const summary = await summaryRes.json();
-                    document.getElementById('total-readings').innerText = Number(summary.total || 0).toLocaleString();
-                    document.getElementById('normal-readings').innerText = Number(summary.normal || 0).toLocaleString();
-                    document.getElementById('total-anomalies').innerText = Number(summary.anomalies || 0).toLocaleString();
-                }
-
-                // 3. Update Chart & History Table
-                if (historyRes.ok) {
-                    const history = await historyRes.json();
-                    const items = Array.isArray(history) ? history : (history.history || []);
-
-                    // Update Table (newest first)
-                    const tbody = document.getElementById('readings-tbody');
-                    if (items.length === 0) {
-                        tbody.innerHTML = `
-                            <tr>
-                                <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 20px;">
-                                    No telemetry records available.
-                                </td>
-                            </tr>
-                        `;
-                    } else {
-                        tbody.innerHTML = items.map(item => {
-                            const isAnomaly = Boolean(item.is_anomaly);
-                            const cpu = parseFloat(item.cpu_percent) || 0;
-                            return `
-                                <tr class="${isAnomaly ? 'row-anomaly' : ''}">
-                                    <td class="table-hostname">${item.hostname}</td>
-                                    <td><strong>${cpu.toFixed(2)}%</strong></td>
-                                    <td>
-                                        <span class="table-badge ${isAnomaly ? 'status-anomaly' : 'status-normal'}">
-                                            ${isAnomaly ? 'ANOMALY' : 'NORMAL'}
-                                        </span>
-                                    </td>
-                                    <td>${item.recorded_at}</td>
-                                </tr>
-                            `;
-                        }).join('');
-                    }
-
-                    // Lazily init chart if not yet created
-                    if (!cpuChart && typeof Chart !== 'undefined') {
-                        initChart();
-                    }
-
-                    // Update Chart (chronological left-to-right)
-                    if (cpuChart && items.length > 0) {
-                        const chronological = [...items].reverse();
-                        const labels = chronological.map(item => {
-                            // Format HH:MM:SS from timestamp string
-                            if (item.recorded_at && item.recorded_at.includes(' ')) {
-                                return item.recorded_at.split(' ')[1];
-                            }
-                            return item.recorded_at || '';
-                        });
-                        const dataPoints = chronological.map(item => parseFloat(item.cpu_percent) || 0);
-                        const pointColors = chronological.map(item => item.is_anomaly ? '#ef4444' : '#2563eb');
-                        const pointRadii = chronological.map(item => item.is_anomaly ? 6 : 3);
-
-                        cpuChart.data.labels = labels;
-                        cpuChart.data.datasets[0].data = dataPoints;
-                        cpuChart.data.datasets[0].pointBackgroundColor = pointColors;
-                        cpuChart.data.datasets[0].pointRadius = pointRadii;
-                        cpuChart.update();
-                    }
-                }
-
-                document.getElementById('sync-status').innerText = `Last updated: ${new Date().toLocaleTimeString()} (Auto-refresh: 5s)`;
-
-            } catch (err) {
-                console.error('Error updating dashboard data:', err);
-                document.getElementById('sync-status').innerText = 'Warning: Could not refresh data. Retrying in 5s...';
+                    return item.recorded_at || '';
+                });
+                cpuChart.data.datasets[0].data = chronological.map(item => parseFloat(item.cpu_percent) || 0);
+                cpuChart.data.datasets[0].pointBackgroundColor = chronological.map(item => {
+                    const h = item.hybrid_status || (item.is_anomaly ? 'WARNING' : 'NORMAL');
+                    if (h === 'CRITICAL') return '#991b1b';
+                    if (h === 'WARNING' || item.is_anomaly) return '#ef4444';
+                    return '#2563eb';
+                });
+                cpuChart.data.datasets[0].pointRadius = chronological.map(item => {
+                    const h = item.hybrid_status || (item.is_anomaly ? 'WARNING' : 'NORMAL');
+                    return (h === 'CRITICAL' || h === 'WARNING' || item.is_anomaly) ? 5 : 3;
+                });
+                cpuChart.update();
             }
         }
 
-        // Initialize and start periodic polling
+        function updateDetectionStatusUI(data) {
+            const detectors = data.detectors || {};
+            const t = detectors.threshold || {};
+            const ml = detectors.isolation_forest || {};
+            const h = detectors.hybrid || {};
+
+            setBadge('cmp-threshold-status', t.status || 'NOT_READY', 'table-badge');
+            document.getElementById('cmp-threshold-ts').textContent = t.recorded_at || 'No reading yet';
+
+            setBadge('cmp-ml-status', ml.status || 'NOT_READY', 'table-badge');
+            document.getElementById('cmp-ml-ts').textContent = ml.recorded_at || 'No reading yet';
+
+            setBadge('cmp-hybrid-status', h.status || 'NOT_READY', 'table-badge');
+            document.getElementById('cmp-hybrid-ts').textContent = h.recorded_at || 'No reading yet';
+
+            const model = data.model || {};
+            document.getElementById('model-enabled').textContent =
+                model.enabled === true ? 'Enabled' : (model.enabled === false ? 'Disabled' : 'Not available');
+            setBadge('model-ready', model.ready ? 'READY' : 'NOT_READY', 'table-badge');
+            document.getElementById('model-version').textContent =
+                model.version !== null && model.version !== undefined ? `v${model.version}` : 'Not available';
+            document.getElementById('model-trained-at').textContent = model.trained_at || 'Not available';
+            document.getElementById('model-samples').textContent =
+                model.sample_count !== null && model.sample_count !== undefined
+                    ? Number(model.sample_count).toLocaleString()
+                    : 'Not available';
+
+            const contam = model.contamination !== null && model.contamination !== undefined ? model.contamination : null;
+            const est = model.n_estimators !== null && model.n_estimators !== undefined ? model.n_estimators : null;
+            document.getElementById('model-params').textContent =
+                (contam !== null && est !== null) ? `${contam} / ${est} trees` : 'Not available';
+        }
+
+        function updateDatabaseStatusUI(data) {
+            const mysqlStatus = (data.mysql && data.mysql.status) || 'DISCONNECTED';
+            const mongoStatus = (data.mongodb && data.mongodb.status) || 'DISABLED';
+            const monStatus = (data.monitoring && data.monitoring.status) || 'UNAVAILABLE';
+
+            setBadge('db-mysql-status', mysqlStatus, 'table-badge');
+            setBadge('db-mongo-status', mongoStatus, 'table-badge');
+            setBadge('db-monitoring-status', monStatus, 'table-badge');
+            setBadge('monitoring-badge', `MONITORING: ${monStatus}`, 'status-pill');
+
+            document.getElementById('db-last-telemetry').textContent =
+                (data.monitoring && data.monitoring.last_recorded_at) || 'Not available';
+        }
+
+        async function updateDashboard() {
+            if (isPolling) return;
+            isPolling = true;
+
+            try {
+                const now = Date.now();
+                const urls = [
+                    `/api/metrics?t=${now}`,
+                    `/api/summary?t=${now}`,
+                    `/api/history?t=${now}`,
+                    `/api/detection/status?t=${now}`,
+                    `/api/database/status?t=${now}`
+                ];
+
+                const results = await Promise.allSettled(
+                    urls.map(u => fetch(u, { cache: 'no-store' }))
+                );
+
+                let anyError = false;
+
+                if (results[0].status === 'fulfilled' && results[0].value.ok) {
+                    updateMetricsUI(await results[0].value.json());
+                } else {
+                    anyError = true;
+                }
+
+                if (results[1].status === 'fulfilled' && results[1].value.ok) {
+                    updateSummaryUI(await results[1].value.json());
+                } else {
+                    anyError = true;
+                }
+
+                if (results[2].status === 'fulfilled' && results[2].value.ok) {
+                    updateHistoryUI(await results[2].value.json());
+                } else {
+                    anyError = true;
+                    document.getElementById('readings-tbody').innerHTML = `
+                        <tr>
+                            <td colspan="6" class="table-error-cell">
+                                Unable to load telemetry history. Retrying in 5s...
+                            </td>
+                        </tr>
+                    `;
+                }
+
+                if (results[3].status === 'fulfilled' && results[3].value.ok) {
+                    updateDetectionStatusUI(await results[3].value.json());
+                } else {
+                    anyError = true;
+                }
+
+                if (results[4].status === 'fulfilled' && results[4].value.ok) {
+                    updateDatabaseStatusUI(await results[4].value.json());
+                } else {
+                    anyError = true;
+                }
+
+                const timeStr = new Date().toLocaleTimeString();
+                document.getElementById('header-updated').textContent = `Updated: ${timeStr}`;
+                document.getElementById('sync-status').textContent = anyError
+                    ? `Warning: Some API requests failed at ${timeStr}. Retrying in 5s...`
+                    : `Last updated: ${timeStr} (Auto-refresh: 5s)`;
+            } catch (err) {
+                console.error('Error updating dashboard:', err);
+                document.getElementById('sync-status').textContent =
+                    'Warning: Network error while refreshing dashboard. Retrying in 5s...';
+            } finally {
+                isPolling = false;
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', () => {
             initChart();
             updateDashboard();
